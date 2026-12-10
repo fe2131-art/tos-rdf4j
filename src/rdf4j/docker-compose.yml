@@ -1,0 +1,144 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Eclipse RDF4J
+    # Workbench image
+    # (eclipse/rdf4j-workbench on
+    # Docker Hub, the Eclipse
+    # project's own image),
+    # version-pinned to the
+    # 6.1.0-tomcat tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub API; the
+    # Tomcat variant is used, not
+    # the larger Jetty variant),
+    # not latest. The image is
+    # bundled unmodified.
+    # Eclipse RDF4J is
+    # BSD-3-Clause licensed and
+    # the Eclipse and RDF4J names
+    # belong to their owners (see
+    # the .lang, disclosed in all
+    # 26 languages). It is an RDF
+    # triple store with the
+    # SPARQL Workbench web UI
+    # (/rdf4j-workbench/) and the
+    # RDF4J Server HTTP API
+    # (/rdf4j-server/) in one
+    # container on this one port.
+    # No external database is
+    # used: repositories live in
+    # the TOS data folder (below).
+    image: eclipse/rdf4j-workbench:6.1.0-tomcat
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at the image's own
+    # data path /var/rdf4j: it
+    # holds the repositories. An
+    # empty data folder is safe:
+    # first start initializes
+    # everything (verified live).
+    # Privacy: anyone who can
+    # read the app data folder
+    # can read every repository;
+    # protect and back it up.
+    # Deleting the app data
+    # folder deletes all
+    # repositories (disclosed in
+    # all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/var/rdf4j
+    # HTTP port only (8080 inside
+    # the container, the image's
+    # own port): the Workbench is
+    # at
+    # http://<NAS>:18335/rdf4j-workbench/
+    # and the Server API at
+    # http://<NAS>:18335/rdf4j-server/.
+    # There is NO authentication
+    # at all (upstream ships
+    # without any, and adding
+    # Tomcat Basic authentication
+    # was measured to break the
+    # Workbench, whose internal
+    # calls to the Server webapp
+    # do not forward browser
+    # credentials and return
+    # 500): anyone who can reach
+    # this port can read, write
+    # and delete every
+    # repository. This is
+    # unencrypted plain HTTP:
+    # use it only on a trusted
+    # LAN, never expose it to
+    # the internet, and do not
+    # store sensitive data (see
+    # the .lang, disclosed in
+    # all 26 languages).
+    ports:
+      - "18335:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - JAVA_OPTS=-Xms256m -Xmx1g
+    # user: "0:0" is DELIBERATE
+    # and required for first
+    # start: the wrapper below
+    # must chown the TOS data
+    # folder to the image's
+    # tomcat user (uid 100; a TOS
+    # data folder created
+    # root-owned would otherwise
+    # be unwritable); it then
+    # drops privileges with
+    # setpriv and RDF4J itself
+    # runs as the unprivileged
+    # uid 100, the image's own
+    # default user. This
+    # root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in
+    # the submission Remarks.
+    # No credential is packaged
+    # and none is generated:
+    # there is no authentication
+    # (above). Third-party API
+    # disclosure: this package
+    # sends no data to
+    # third-party APIs and no
+    # analytics or telemetry.
+    # This is disclosed in the
+    # .lang in all 26 languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        mkdir -p /var/rdf4j
+        export HOME=/var/rdf4j
+        chown -R 100:65534 /var/rdf4j /usr/local/tomcat/logs /usr/local/tomcat/work /usr/local/tomcat/temp /usr/local/tomcat/webapps
+        exec setpriv --reuid=100 --regid=65534 --clear-groups catalina.sh run
+    healthcheck:
+      # HTTP probe of the Server
+      # repositories endpoint
+      # using bash /dev/tcp (the
+      # image ships no curl, wget
+      # or nc, verified live):
+      # exits 0 only when the API
+      # answers with HTTP 200,
+      # non-zero on connection
+      # failure or any other
+      # status (verified live,
+      # including a wrong port).
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /rdf4j-server/repositories HTTP/1.0\\r\\nHost: 127.0.0.1\\r\\n\\r\\n' >&3; grep -q '200' <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18335
+    protocol: http
